@@ -116,6 +116,26 @@ class FallbackMailbox(BaseMailbox):
             before_ids=before_ids,
         )
 
+    def _fallback_lifecycle_target(self, account: MailboxAccount | None):
+        if account is not None:
+            try:
+                return self._resolve_mailbox(account)
+            except Exception:
+                pass
+        if len(self.providers) == 1:
+            return self.providers[0][1]
+        return None
+
+    def mark_failure(self, account: MailboxAccount | None = None, *, reason: str = "") -> list[str]:
+        target = self._fallback_lifecycle_target(account)
+        method = getattr(target, "mark_failure", None) if target is not None else None
+        return method(account, reason=reason) if callable(method) else []
+
+    def release_account(self, account: MailboxAccount | None = None, *, reason: str = "") -> list[str]:
+        target = self._fallback_lifecycle_target(account)
+        method = getattr(target, "release_account", None) if target is not None else None
+        return method(account, reason=reason) if callable(method) else []
+
 
 def _extract_verification_link(text: str, keyword: str = "") -> str | None:
     combined = str(text or "")
@@ -237,6 +257,11 @@ def _create_outlook_email(extra: dict, proxy: str | None) -> 'BaseMailbox':
         api_key=extra.get("outlook_email_api_key", ""),
         admin_password=extra.get("outlook_email_admin_password", ""),
         fixed_email=extra.get("outlook_email_fixed_email", ""),
+        provider=extra.get("outlook_email_provider", ""),
+        project_key=extra.get("outlook_email_project_key", ""),
+        email_domain=extra.get("outlook_email_email_domain", ""),
+        caller_id=extra.get("outlook_email_caller_id", ""),
+        task_prefix=extra.get("outlook_email_task_prefix", ""),
         group_id=extra.get("outlook_email_group_id", ""),
         account_limit=extra.get("outlook_email_account_limit", ""),
         account_offset=extra.get("outlook_email_account_offset", ""),

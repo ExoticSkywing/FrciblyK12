@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from sqlalchemy import UniqueConstraint, inspect
+from sqlalchemy import Column, Text, UniqueConstraint, inspect
 from sqlmodel import Field, SQLModel, Session, create_engine, select
 
 
@@ -45,7 +45,7 @@ class AccountOverviewModel(SQLModel, table=True):
     display_status: str = Field(default="registered", index=True)
     remote_email: str = ""
     checked_at: Optional[datetime] = None
-    summary_json: str = "{}"
+    summary_json: str = Field(default="{}", sa_column=Column(Text))
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 
@@ -68,7 +68,7 @@ class AccountCredentialModel(SQLModel, table=True):
     value: str = ""
     is_primary: bool = False
     source: str = ""
-    metadata_json: str = "{}"
+    metadata_json: str = Field(default="{}", sa_column=Column(Text))
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 
@@ -88,8 +88,8 @@ class ProviderAccountModel(SQLModel, table=True):
     provider_name: str = Field(default="", index=True)
     login_identifier: str = Field(default="", index=True)
     display_name: str = ""
-    credentials_json: str = "{}"
-    metadata_json: str = "{}"
+    credentials_json: str = Field(default="{}", sa_column=Column(Text))
+    metadata_json: str = Field(default="{}", sa_column=Column(Text))
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 
@@ -117,7 +117,7 @@ class ProviderResourceModel(SQLModel, table=True):
     resource_identifier: str = Field(default="", index=True)
     handle: str = ""
     display_name: str = ""
-    metadata_json: str = "{}"
+    metadata_json: str = Field(default="{}", sa_column=Column(Text))
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 
@@ -138,15 +138,15 @@ class ProviderDefinitionModel(SQLModel, table=True):
     provider_type: str = Field(index=True)
     provider_key: str = Field(index=True)
     label: str = ""
-    description: str = ""
+    description: str = Field(default="", sa_column=Column(Text))
     driver_type: str = ""
     default_auth_mode: str = ""
     enabled: bool = True
     is_builtin: bool = False
     category: str = ""  # "free" | "selfhost" | "custom"
-    auth_modes_json: str = "[]"
-    fields_json: str = "[]"
-    metadata_json: str = "{}"
+    auth_modes_json: str = Field(default="[]", sa_column=Column(Text))
+    fields_json: str = Field(default="[]", sa_column=Column(Text))
+    metadata_json: str = Field(default="{}", sa_column=Column(Text))
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 
@@ -182,9 +182,9 @@ class ProviderSettingModel(SQLModel, table=True):
     auth_mode: str = ""
     enabled: bool = True
     is_default: bool = False
-    config_json: str = "{}"
-    auth_json: str = "{}"
-    metadata_json: str = "{}"
+    config_json: str = Field(default="{}", sa_column=Column(Text))
+    auth_json: str = Field(default="{}", sa_column=Column(Text))
+    metadata_json: str = Field(default="{}", sa_column=Column(Text))
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 
@@ -215,7 +215,7 @@ class PlatformCapabilityOverrideModel(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     platform_name: str = Field(index=True)
-    capabilities_json: str = "{}"
+    capabilities_json: str = Field(default="{}", sa_column=Column(Text))
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 
@@ -234,7 +234,7 @@ class TaskLog(SQLModel, table=True):
     email: str
     status: str        # success | failed
     error: str = ""
-    detail_json: str = "{}"
+    detail_json: str = Field(default="{}", sa_column=Column(Text))
     created_at: datetime = Field(default_factory=_utcnow)
 
 
@@ -245,8 +245,8 @@ class TaskModel(SQLModel, table=True):
     type: str = Field(index=True)
     platform: str = Field(default="", index=True)
     status: str = Field(default="pending", index=True)
-    payload_json: str = "{}"
-    result_json: str = "{}"
+    payload_json: str = Field(default="{}", sa_column=Column(Text))
+    result_json: str = Field(default="{}", sa_column=Column(Text))
     progress_current: int = 0
     progress_total: int = 0
     success_count: int = 0
@@ -278,7 +278,7 @@ class TaskEventModel(SQLModel, table=True):
     type: str = Field(default="log", index=True)
     level: str = "info"
     message: str = ""
-    detail_json: str = "{}"
+    detail_json: str = Field(default="{}", sa_column=Column(Text))
     created_at: datetime = Field(default_factory=_utcnow)
 
     def get_detail(self) -> dict:
@@ -455,6 +455,7 @@ def init_db():
 
     _migrate_legacy_accounts_schema()
     _ensure_column("provider_definitions", "category", "TEXT DEFAULT ''")
+    _ensure_mysql_text_columns()
     SQLModel.metadata.create_all(engine)
 
     with Session(engine) as session:
@@ -478,6 +479,38 @@ def _ensure_column(table: str, column: str, col_type: str):
     with engine.begin() as conn:
         conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {col_type}")
     print(f"[DB] 已添加列 {table}.{column}")
+
+
+def _ensure_mysql_text_columns():
+    """MySQL defaults bare str fields to VARCHAR(255); JSON/config fields need TEXT."""
+    if not DATABASE_URL.startswith("mysql"):
+        return
+
+    text_columns = {
+        "account_overviews": ("summary_json",),
+        "account_credentials": ("metadata_json",),
+        "provider_accounts": ("credentials_json", "metadata_json"),
+        "provider_resources": ("metadata_json",),
+        "provider_definitions": ("description", "auth_modes_json", "fields_json", "metadata_json", "category"),
+        "provider_settings": ("config_json", "auth_json", "metadata_json"),
+        "platform_capability_overrides": ("capabilities_json",),
+        "task_logs": ("error", "detail_json"),
+        "tasks": ("payload_json", "result_json", "error"),
+        "task_events": ("message", "detail_json"),
+    }
+
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table, columns in text_columns.items():
+            if table not in existing_tables:
+                continue
+            existing_columns = {column["name"] for column in inspector.get_columns(table)}
+            for column in columns:
+                if column in existing_columns:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} MODIFY COLUMN {column} TEXT")
+
+
 
 
 def _cleanup_empty_provider_settings():

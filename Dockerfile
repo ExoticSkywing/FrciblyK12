@@ -31,7 +31,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # 安装 patchright/playwright 浏览器（Solver 使用）
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN playwright install --with-deps chromium
+RUN playwright install chromium
 
 # 安装 camoufox 浏览器（Solver 的 camoufox 模式使用）
 RUN python -m camoufox fetch

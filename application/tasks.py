@@ -729,9 +729,41 @@ def _mark_outlook_mailbox_event(shared_mailbox, account, event: str, logger: Tas
         else:
             return
         if applied:
-            logger.log(f"outlookEmail {label}后已打标签: {', '.join(applied)}")
+            logger.log(f"outlookEmail {label}后已处理: {', '.join(applied)}")
     except Exception as exc:
-        logger.log(f"outlookEmail 自动打标签失败（忽略）: {exc}", level="warning")
+        logger.log(f"outlookEmail 成功事件处理失败（忽略）: {exc}", level="warning")
+
+
+def _release_outlook_mailbox_on_failure(shared_mailbox, platform, reason: str, logger: TaskLogger) -> None:
+    """注册失败时尽力释放/回传 outlookEmailPlus 租约，不影响原失败流程。"""
+    candidates = []
+    platform_mailbox = getattr(platform, "mailbox", None) if platform is not None else None
+    for item in (platform_mailbox, shared_mailbox):
+        if item is not None and item not in candidates:
+            candidates.append(item)
+
+    for mailbox in candidates:
+        target = mailbox
+        resolver = getattr(mailbox, "_resolve_mailbox", None)
+        if callable(resolver):
+            try:
+                resolved = resolver(None)
+                if resolved is not None:
+                    target = resolved
+            except Exception:
+                target = mailbox
+        for method_name in ("mark_failure", "release_account"):
+            method = getattr(target, method_name, None)
+            if not callable(method):
+                continue
+            try:
+                applied = method(None, reason=reason)
+                if applied:
+                    logger.log(f"outlookEmail 失败后已处理: {', '.join(applied)}", level="warning")
+                return
+            except Exception as exc:
+                logger.log(f"outlookEmail 失败后释放/回传失败（忽略）: {exc}", level="warning")
+                return
 
 
 def _build_platform_instance(platform_name: str, payload: dict[str, Any], logger: TaskLogger, resolved_proxy: str | None = None, shared_mailbox=None):
@@ -1505,6 +1537,10 @@ def _execute_register_task(payload: dict[str, Any], logger: TaskLogger) -> None:
             if resolved_proxy:
                 proxy_pool.report_fail(resolved_proxy)
             error = str(exc)
+            try:
+                _release_outlook_mailbox_on_failure(shared_mailbox, locals().get("platform"), error, logger)
+            except Exception:
+                pass
             logger.record_error(error)
             logger.log(f"✗ 注册失败: {error}", level="error")
             _save_task_log(platform_name, email or "", "failed", error=error)

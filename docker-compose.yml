@@ -2,16 +2,23 @@ services:
   app:
     build: .
     ports:
-      - "8000:8000"   # FastAPI / Web UI
+      - "8252:8000"   # FastAPI / Web UI
       - "6080:6080"   # noVNC (headed 浏览器预览)
-      - "8889:8889"   # Turnstile Solver
+      - "${SOLVER_PORT:-5073}:8889"   # Turnstile Solver
     environment:
       - DISPLAY=:99
-      - ACCOUNT_MANAGER_DATABASE_URL=sqlite:////app/data/account_manager.db
+      - ACCOUNT_MANAGER_DATABASE_URL=${ACCOUNT_MANAGER_DATABASE_URL:-sqlite:////app/data/account_manager.db}
       # 可选：设置访问密码，不设置则无密码保护
-      # - APP_PASSWORD=changeme
-      # 可选：设置 VNC 密码
-      # - VNC_PASSWORD=changeme
+      - APP_PASSWORD=${APP_PASSWORD:-}
+      # 可选：设置 VNC 密码，不设置则无密码
+      - VNC_PASSWORD=${VNC_PASSWORD:-}
     volumes:
       - ./data:/app/data   # 持久化 SQLite 数据库
+    networks:
+      - default
+      - 1panel-network
     restart: unless-stopped
+
+networks:
+  1panel-network:
+    external: true
