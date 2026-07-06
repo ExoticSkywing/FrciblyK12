@@ -14,11 +14,8 @@ services:
       - VNC_PASSWORD=${VNC_PASSWORD:-}
     volumes:
       - ./data:/app/data   # 持久化 SQLite 数据库
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - default
-      - 1panel-network
     restart: unless-stopped
-
-networks:
-  1panel-network:
-    external: true

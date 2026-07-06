@@ -65,7 +65,7 @@ class AccountCredentialModel(SQLModel, table=True):
     provider_name: str = Field(default="", index=True)
     credential_type: str = Field(default="secret", index=True)
     key: str = Field(default="", index=True)
-    value: str = ""
+    value: str = Field(default="", sa_column=Column(Text))
     is_primary: bool = False
     source: str = ""
     metadata_json: str = Field(default="{}", sa_column=Column(Text))
@@ -488,7 +488,7 @@ def _ensure_mysql_text_columns():
 
     text_columns = {
         "account_overviews": ("summary_json",),
-        "account_credentials": ("metadata_json",),
+        "account_credentials": ("value", "metadata_json"),
         "provider_accounts": ("credentials_json", "metadata_json"),
         "provider_resources": ("metadata_json",),
         "provider_definitions": ("description", "auth_modes_json", "fields_json", "metadata_json", "category"),
